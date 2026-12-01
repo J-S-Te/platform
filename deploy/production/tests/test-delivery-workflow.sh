@@ -20,6 +20,7 @@ WRAPPER = WORKSPACE / '服务器一键离线部署.sh'
 SOURCE = WRAPPER.read_text()
 FINISH = 'workflow_finish_controlled() {' + SOURCE.split('workflow_finish_controlled() {', 1)[1].split('\n}', 1)[0] + '\n}'
 APPLICATION_OF = 'subsystem_application_of() {' + SOURCE.split('subsystem_application_of() {', 1)[1].split('\n}', 1)[0] + '\n}'
+PROOF_JSON = 'workflow_proof_json() {' + SOURCE.split('workflow_proof_json() {', 1)[1].split('\n}', 1)[0] + '\n}'
 REF = '127.0.0.1:18250/uip/contract@sha256:' + 'a' * 64
 
 
@@ -72,8 +73,14 @@ case "$1" in
   delivery-proof) [[ -f "$FLOW_ROOT/proof/contract.runtime" ]] ;;
   delivery-final-proof) [[ -f "$FLOW_ROOT/proof/contract.runtime" && ! -f "$FLOW_ROOT/candidate.json" ]] ;;
   delivery-license-proof)
-    [[ -f "$FLOW_ROOT/proof/license.enforced" ]]
-    printf '{"status":"ENFORCED","applications":["contract_management"]}\\n' ;;
+    [[ -f "$FLOW_ROOT/proof/license.enforced" ]] || exit 1
+    # 现场平台进程把启动期 logger 写到 stdout；stub 复现这种混合输出，
+    # 否则测试覆盖不到“整段交给 jq 解析会误判”的回归。
+    printf 'time=2026-11-30T10:00:00Z level=INFO msg="catalog bootstrapped"\\n'
+    printf '[0.6ms] record not found\\n'
+    if [[ ! -f "$FLOW_ROOT/license-logs-only" ]]; then
+      printf '{"status":"ENFORCED","applications":["contract_management"]}\\n'
+    fi ;;
   *) exit 99 ;;
 esac
 ''')
@@ -161,7 +168,7 @@ install_delivery_license() {
   event "UNEXPECTED-license:$1"; return 96
 }
 '''
-        script += APPLICATION_OF + '\n' + FINISH + '\nworkflow_open\nauto_install_packages\nworkflow_start verify\nverify\nworkflow_done verify\nworkflow_finish_controlled\n'
+        script += APPLICATION_OF + '\n' + PROOF_JSON + '\n' + FINISH + '\nworkflow_open\nauto_install_packages\nworkflow_start verify\nverify\nworkflow_done verify\nworkflow_finish_controlled\n'
         environment = dict(os.environ, PATH=str(self.tools) + os.pathsep + os.environ['PATH'], FLOW_ROOT=str(self.root),
                            FLOW_EVENTS=str(self.events), FLOW_REF=REF, TMPDIR=str(self.root))
         result = subprocess.run(['bash', '-c', script], env=environment, text=True, capture_output=True, timeout=45)
@@ -285,6 +292,26 @@ install_delivery_license() {
         self.run_flow(resume=True, success=False, license_file=str(license_file))
         self.assertEqual(self.actions(), before)
 
+
+    def test_container_startup_logs_do_not_block_enforced_license(self):
+        # 真实平台把 GORM/INFO 日志写到 stdout；授权已 ENFORCED 时必须进入 controlled DONE，
+        # 不能被整段 jq 解析失败误判成 WAITING_AUTHORIZATION。
+        (self.root / 'phase').write_text('VERIFIED\n')
+        (self.proof / 'contract.runtime').touch()
+        (self.proof / 'license.enforced').touch()
+        self.run_flow()
+        self.assertEqual(self.stage('controlled')['status'], 'DONE')
+        self.assertEqual(self.status()['overall_status'], 'COMPLETED')
+
+    def test_only_logs_without_proof_json_still_waits_for_authorization(self):
+        # 解析加固只忽略日志，不能把“没有 proof JSON”当成授权成功。
+        (self.root / 'phase').write_text('VERIFIED\n')
+        (self.proof / 'contract.runtime').touch()
+        (self.proof / 'license.enforced').touch()
+        (self.root / 'license-logs-only').touch()
+        self.run_flow()
+        self.assertEqual(self.stage('controlled')['status'], 'WAITING')
+        self.assertEqual(self.stage('controlled')['reason_code'], 'WAITING_AUTHORIZATION')
 
 unittest.main(verbosity=2, argv=['test-delivery-workflow', *sys.argv[2:]])
 PY

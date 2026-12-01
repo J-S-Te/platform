@@ -37,6 +37,53 @@ install_delivery_license() {
   fi
 }
 
+# license_proof_json 从容器原始输出中提取最后一份授权核验 JSON。
+# 平台进程启动期 logger 会把 GORM/SQL 与 catalog 日志写到 stdout；调用方若把整段
+# 输出当 JSON 解析会直接失败，从而把已生效的授权误判为未授权（现场 WAITING_AUTHORIZATION）。
+# 这里只保留最后一个带 status 的 JSON 对象；找不到时返回非零，绝不把未知输出当成授权成功。
+# 参数：无；从标准输入读取。
+# 返回值：找到返回0并输出单行 JSON；否则返回2。
+license_proof_json() {
+  python3 -c '
+import json
+import sys
+
+best = ""
+for raw in sys.stdin:
+    line = raw.strip()
+    if not line.startswith("{"):
+        continue
+    try:
+        value = json.loads(line)
+    except Exception:
+        continue
+    if isinstance(value, dict) and isinstance(value.get("status"), str):
+        best = line
+if not best:
+    sys.exit(2)
+sys.stdout.write(best + "\n")
+'
+}
+
+# delivery_license_proof 输出授权核验证明，只把 proof JSON 写到 stdout。
+# 参数：无。
+# 返回值：成功0并把 JSON 写到 stdout；命令失败或输出不可解析时返回非零，
+#         并把原始输出写到 stderr 作为诊断材料。
+delivery_license_proof() {
+  local raw proof
+  if ! raw="$(compose run -T --rm --no-deps platform-api ./license-install verify-enforcement)"; then
+    printf '%s\n' "$raw" >&2
+    printf '授权核验命令执行失败；请先确认平台 API 容器可运行，再重新执行 delivery-license-proof。\n' >&2
+    return 1
+  fi
+  if ! proof="$(printf '%s\n' "$raw" | license_proof_json)"; then
+    printf '%s\n' "$raw" >&2
+    printf '授权核验输出中没有可解析的 proof JSON（只接受最后一份带 status 的 JSON 对象）。\n' >&2
+    return 2
+  fi
+  printf '%s\n' "$proof"
+}
+
 # license_runtime_gate 在**宣布部署成功之前**核对许可运行态：API 容器健康、许可状态卷
 # 挂载、许可实例与平台库一致、受控部署已确认。现场故障（project_management 的 API 容器
 # 少了 /var/lib/commercial-license 卷挂载 → 启动即 commercial license configuration
