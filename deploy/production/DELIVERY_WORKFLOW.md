@@ -165,7 +165,7 @@ sudo bash ./bin/deploy.sh continue contract
 sudo bash ./bin/deploy.sh verify contract
 ```
 
-人工待办处理完成后，再用原一键命令追加 `--resume`。 首次未带外部 `--license` 的会话，可在基础平台独立导入/续期，恢复时仍保留原选项；已完成的授权处理不会重新导入旧交付 JWS。只有本次启用系统的实际运行、候选收尾、平台清单以及整个当前购买集合的有效签名授权、当前快照和自然 ACK 均通过时，才记录完整验收。`license-install verify-enforcement` 仅观察当前授权执行状态，可更新正常授权时间高水位，不导入许可证、不发起新的授权激活或代发 ACK；保留正常时间观察及预定生效转换。
+人工待办处理完成后，再用原一键命令追加 `--resume`。 首次未带外部 `--license` 的会话，可在基础平台独立导入/续期，恢复时仍保留原选项；已完成的授权处理不会重新导入旧交付 JWS。只有本次启用系统的实际运行、候选收尾、平台清单以及整个当前购买集合的有效签名授权、当前快照和自然 ACK 均通过时，才记录完整验收。`license-install verify-enforcement` 仅观察当前授权执行状态，可更新正常授权时间高水位，不导入许可证、不发起新的授权激活或代发 ACK；保留正常时间观察及预定生效转换。平台进程启动期会把 GORM/INFO 日志写到 stdout，因此 `deploy.sh delivery-license-proof` 只输出最后一份 proof JSON；调用方仍应按 JSON 校验 `status` 与 `applications`，不得把无可解析 JSON 的输出当作授权成功。
 
 ## 后续批次
 

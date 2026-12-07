@@ -48,6 +48,7 @@ tar -czf "$test_root/common.tar.gz" -C "$test_root/package" package.env SHA256SU
 import_package "$test_root/common.tar.gz"
 [[ -f "$manifest_dir/common-test.imported" && "$(load_count)" -eq 1 ]]
 [[ "$(cat "$manifest_dir/common.latest")" == common-test.imported ]] || { echo 'latest-import pointer was not committed' >&2; exit 1; }
+grep -q '^IMAGES=mysql:8.4,' "$manifest_dir/common-test.imported" || { echo 'source image tags were not recorded' >&2; exit 1; }
 grep -q '^SOURCE_IMAGE_IDS=sha256:' "$manifest_dir/common-test.imported" || { echo 'source image config IDs were not recorded' >&2; exit 1; }
 grep -q '^FILE_GATEWAY_IMAGE_REF=127.0.0.1:5000/uip/file-gateway@sha256:' "$manifest_dir/common-test.imported" || { echo 'common package did not record file-gateway immutable digest' >&2; exit 1; }
 if compgen -G "$TMPDIR/uip-import.*" >/dev/null; then echo 'temporary import directory leaked' >&2; exit 1; fi

@@ -36,7 +36,7 @@ usage() {
   upgrade <platform|frontend> <新镜像包> [PUBLISH_CORE_UPGRADE]
       实际发布核心组件，可能备份、迁移和重建服务；不是仅暂存
 
-子系统：customer-opportunity, customer-portal, contract, project, settlement, data-analysis
+子系统：customer-opportunity, customer-portal, contract, project, reimbursement, settlement, data-analysis
 仅接受本机Unix socket Docker；核对项目和安装目录归属，不按容器名前缀管理。
 不提供恢复数据库、清理、卸载、删除数据卷或Docker prune。
 已开始的变更失败会返回非零；不会自动回滚数据库或已经完成的步骤。
@@ -348,7 +348,7 @@ run_exclusive() (
 # 返回值：合法返回0，否则退出1。
 validate_subsystem() {
   case "${1:-}" in
-    customer-opportunity|customer-portal|contract|project|settlement|data-analysis) ;;
+    customer-opportunity|customer-portal|contract|project|reimbursement|settlement|data-analysis) ;;
     *) die "不支持的子系统：${1:-<空>}" ;;
   esac
 }
@@ -376,6 +376,7 @@ application_code() {
     customer-portal) printf 'customer_portal' ;;
     contract) printf 'contract_management' ;;
     project) printf 'project_management' ;;
+    reimbursement) printf 'reimbursement' ;;
     settlement) printf 'settlement' ;;
     data-analysis) printf 'data_analysis' ;;
     *) return 1 ;;
@@ -722,12 +723,13 @@ dispatch() {
 # 返回值：子系统参数；无效或EOF返回1。
 select_subsystem() {
   local choice
-  printf '1.客户与商机 2.客户门户 3.合同 4.项目 5.结算 6.数据分析\n' >&2
+  printf '1.客户与商机 2.客户门户 3.合同 4.项目 5.结算 6.数据分析 7.报销\n' >&2
   IFS= read -r choice || return 1
   case "$choice" in
     1) printf customer-opportunity ;; 2) printf customer-portal ;;
     3) printf contract ;; 4) printf project ;;
-    5) printf settlement ;; 6) printf data-analysis ;; *) return 1 ;;
+    5) printf settlement ;; 6) printf data-analysis ;;
+    7) printf reimbursement ;; *) return 1 ;;
   esac
 }
 

@@ -175,7 +175,8 @@ case "$command" in
   delivery-license-proof)
     [[ $# == 1 ]] || die 'delivery-license-proof 不接受授权覆盖参数'
     require_initialized
-    compose run -T --rm --no-deps platform-api ./license-install verify-enforcement
+    # 容器启动期日志会混入 stdout；这里只输出可解析的 proof JSON。
+    delivery_license_proof
     ;;
   license-renew) renew_delivery_license "${2:-}" ;;
   license-prepare)

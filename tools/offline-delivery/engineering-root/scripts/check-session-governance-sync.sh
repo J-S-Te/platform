@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# 会话治理（平台 RP 客户端）五份副本的哈希清单校验与同步。
+# 会话治理（平台 RP 客户端）六份副本的哈希清单校验与同步。
 #
-# 背景：platform 本体没有 RP 客户端，但五个独立仓库各有一份内容完全相同的
+# 背景：platform 本体没有 RP 客户端，但六个独立仓库各有一份内容完全相同的
 # sessiongovernance 副本（client.go / rotation.go / client_test.go）。
 # 没有校验时任何单边修改都会让副本静默分叉，直到某个仓库的会话续期行为与
 # 平台不一致才被发现。本脚本以 contract_management 为唯一权威源，
-# 用 scripts/session-governance.sha256 固定五份副本的 sha256。
+# 用 scripts/session-governance.sha256 固定六份副本的 sha256。
 #
 # 用法：
 #   bash scripts/check-session-governance-sync.sh [--check|--sync]
 #   --check （默认）只比对，不一致时列出仓库与文件并 exit 1。
-#   --sync  从 contract_management 覆盖其余四份，逐条打印 diff 摘要后重写清单。
+#   --sync  从 contract_management 覆盖其余五份，逐条打印 diff 摘要后重写清单。
 #
 # 兼容性：macOS 自带 bash 3.2（不使用关联数组等 4.x 语法）。
 # 自测：可用 SESSION_GOVERNANCE_WORKSPACE_ROOT 指向一份工作树副本，
@@ -21,7 +21,7 @@ root=${SESSION_GOVERNANCE_WORKSPACE_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/..
 root=$(CDPATH= cd -- "$root" && pwd)
 manifest="$root/scripts/session-governance.sha256"
 authority=contract_management
-repos='contract_management customer_and_opportunity project_management data_analysis Settlement'
+repos='contract_management customer_and_opportunity project_management data_analysis Settlement reimbursement'
 files='client.go rotation.go client_test.go'
 
 # dir_for 输出仓库内副本目录（相对仓库根；customer_and_opportunity 在 internal/shared 下）。
