@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,8 +15,10 @@ import (
 type foundationAccessImageRunner struct {
 	metabaseImage string
 	refs          []string
+	metabaseID    string
 	missing       bool
 	mysqlRefs     []string
+	mysqlID       string
 }
 
 // Run 模拟本机Docker引擎可用，不执行真实容器变更。
@@ -30,6 +34,17 @@ func (r *foundationAccessImageRunner) Run(context.Context, string, []string, str
 func (r *foundationAccessImageRunner) RunOutput(_ context.Context, _ string, _ []string, _ string, args ...string) ([]byte, error) {
 	if containsString(args, "--services") {
 		return []byte("data-analysis-api\ndata-analysis-metabase\ndata-analysis-metabase-init\ndata-analysis-migrate\n"), nil
+	}
+	if containsString(args, "{{.Id}}") {
+		image := args[len(args)-1]
+		switch image {
+		case r.metabaseImage:
+			return []byte(strings.TrimSpace(r.metabaseID) + "\n"), nil
+		case "mysql:8.4":
+			return []byte(strings.TrimSpace(r.mysqlID) + "\n"), nil
+		default:
+			return []byte("sha256:" + strings.Repeat("0", 64) + "\n"), nil
+		}
 	}
 	if len(args) > 1 && args[0] == "image" {
 		image := args[len(args)-1]
@@ -153,5 +168,119 @@ func TestFoundationDigestChangesInvalidateCandidateIdentity(t *testing.T) {
 	}
 	if before.ImageDigest == after.ImageDigest {
 		t.Fatal("foundation content changed without candidate identity change")
+	}
+}
+
+// foundationCommonImageTags 与 deploy-import.sh 中 common 分支的固定镜像顺序一致。
+const foundationCommonImageTags = "mysql:8.4,quay.io/keycloak/keycloak:26.2,temporalio/auto-setup:1.29.7,metabase/metabase:v0.53.7,prom/prometheus:v3.5.0,prom/node-exporter:v1.9.1,registry:2.8.3,tecnativa/docker-socket-proxy:v0.5.0,uip-package/file-gateway:test"
+
+// foundationCommonImageIDs 按公共镜像包顺序构造配置摘要清单。
+// 参数：mysqlID/metabaseID为对应镜像的配置摘要。
+// 返回值：逗号分隔的九个摘要。
+func foundationCommonImageIDs(mysqlID, metabaseID string) string {
+	ids := make([]string, legacyCommonImageCount)
+	for index := range ids {
+		ids[index] = "sha256:" + strings.Repeat("0", 64)
+	}
+	ids[0] = mysqlID
+	ids[3] = metabaseID
+	return strings.Join(ids, ",")
+}
+
+// writeCommonFoundationRecord 在部署根写入公共镜像包导入记录。
+// 参数：t为测试上下文，p为待测读取器，record为记录正文。
+// 返回值：无；写入失败直接终止用例。
+func writeCommonFoundationRecord(t *testing.T, p *ProductionComposeSubsystemProvisioner, record string) {
+	t.Helper()
+	target := p.targets[productionSubsystemTargetKey("data_analysis", "prod")]
+	manifests := filepath.Join(target.config.DeployRoot, "manifests")
+	if err := os.MkdirAll(manifests, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(manifests, "common.latest"), []byte("common-test.imported\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(manifests, "common-test.imported"), []byte(record), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// foundationImageByService 按服务ID取镜像事实。
+func foundationImageByService(images []application.SubsystemImageReadiness, service string) (application.SubsystemImageReadiness, bool) {
+	for _, image := range images {
+		if image.ServiceID == service {
+			return image, true
+		}
+	}
+	return application.SubsystemImageReadiness{}, false
+}
+
+// TestOfflineLoadedFoundationImagesUseImportedConfigDigest 覆盖离线docker load后RepoDigests为空的基础镜像：
+// 只要本机镜像Id与公共镜像包导入记录中的配置摘要一致，就应给出不可变身份而不是让整批镜像“未验证”。
+func TestOfflineLoadedFoundationImagesUseImportedConfigDigest(t *testing.T) {
+	metabaseID := "sha256:" + strings.Repeat("1", 64)
+	mysqlID := "sha256:" + strings.Repeat("2", 64)
+	runner := &foundationAccessImageRunner{metabaseImage: "metabase/metabase:v0.53.7", refs: []string{}, metabaseID: metabaseID, mysqlRefs: []string{}, mysqlID: mysqlID}
+	p := foundationImageFixture(t, runner)
+	writeCommonFoundationRecord(t, p, "COMPONENT=common\nVERSION=test\nIMAGES="+foundationCommonImageTags+"\nSOURCE_IMAGE_IDS="+foundationCommonImageIDs(mysqlID, metabaseID)+"\n")
+	images, err := p.SubsystemImageReadiness(context.Background(), "data_analysis", "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	metabase, ok := foundationImageByService(images, "data-analysis-metabase")
+	if !ok || !metabase.Present || metabase.ImageDigest != "metabase/metabase@"+metabaseID {
+		t.Fatalf("metabase identity: %#v", metabase)
+	}
+	mysql, ok := foundationImageByService(images, "data-analysis-metabase-init")
+	if !ok || !mysql.Present || mysql.ImageDigest != "mysql@"+mysqlID {
+		t.Fatalf("mysql identity: %#v", mysql)
+	}
+	for _, image := range images {
+		if !image.Present || !isImmutableProductionImageReference(image.ImageDigest) {
+			t.Fatalf("readiness lacks immutable identity: %#v", image)
+		}
+	}
+}
+
+// TestLegacyCommonImportRecordResolvesFoundationDigest 兼容未写入IMAGES的旧记录：顺序由导入器固定。
+func TestLegacyCommonImportRecordResolvesFoundationDigest(t *testing.T) {
+	metabaseID := "sha256:" + strings.Repeat("3", 64)
+	mysqlID := "sha256:" + strings.Repeat("4", 64)
+	runner := &foundationAccessImageRunner{metabaseImage: "metabase/metabase:v0.53.7", refs: []string{}, metabaseID: metabaseID, mysqlRefs: []string{}, mysqlID: mysqlID}
+	p := foundationImageFixture(t, runner)
+	writeCommonFoundationRecord(t, p, "COMPONENT=common\nVERSION=test\nSOURCE_IMAGE_IDS="+foundationCommonImageIDs(mysqlID, metabaseID)+"\n")
+	images, err := p.SubsystemImageReadiness(context.Background(), "data_analysis", "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	metabase, _ := foundationImageByService(images, "data-analysis-metabase")
+	if !metabase.Present || metabase.ImageDigest != "metabase/metabase@"+metabaseID {
+		t.Fatalf("legacy metabase identity: %#v", metabase)
+	}
+}
+
+// TestOfflineFoundationImageContentMismatchFailsClosed 本机镜像内容与导入记录不一致时必须失败关闭。
+func TestOfflineFoundationImageContentMismatchFailsClosed(t *testing.T) {
+	metabaseID := "sha256:" + strings.Repeat("5", 64)
+	mysqlID := "sha256:" + strings.Repeat("6", 64)
+	runner := &foundationAccessImageRunner{metabaseImage: "metabase/metabase:v0.53.7", refs: []string{}, metabaseID: "sha256:" + strings.Repeat("7", 64), mysqlRefs: []string{}, mysqlID: mysqlID}
+	p := foundationImageFixture(t, runner)
+	writeCommonFoundationRecord(t, p, "COMPONENT=common\nVERSION=test\nIMAGES="+foundationCommonImageTags+"\nSOURCE_IMAGE_IDS="+foundationCommonImageIDs(mysqlID, metabaseID)+"\n")
+	if _, err := p.SubsystemImageReadiness(context.Background(), "data_analysis", "prod"); err == nil {
+		t.Fatal("mismatched offline foundation image accepted")
+	}
+}
+
+// TestAmbiguousFoundationDigestsAreNotMaskedByImportRecord 同仓库多个RepoDigest属于歧义，不能用导入记录绕过。
+func TestAmbiguousFoundationDigestsAreNotMaskedByImportRecord(t *testing.T) {
+	metabaseID := "sha256:" + strings.Repeat("8", 64)
+	mysqlID := "sha256:" + strings.Repeat("9", 64)
+	runner := &foundationAccessImageRunner{metabaseImage: "metabase/metabase:v0.53.7",
+		refs:       []string{"metabase/metabase@sha256:" + strings.Repeat("a", 64), "metabase/metabase@sha256:" + strings.Repeat("b", 64)},
+		metabaseID: metabaseID, mysqlRefs: []string{}, mysqlID: mysqlID}
+	p := foundationImageFixture(t, runner)
+	writeCommonFoundationRecord(t, p, "COMPONENT=common\nVERSION=test\nIMAGES="+foundationCommonImageTags+"\nSOURCE_IMAGE_IDS="+foundationCommonImageIDs(mysqlID, metabaseID)+"\n")
+	if _, err := p.SubsystemImageReadiness(context.Background(), "data_analysis", "prod"); err == nil {
+		t.Fatal("ambiguous repository digests masked by import record")
 	}
 }

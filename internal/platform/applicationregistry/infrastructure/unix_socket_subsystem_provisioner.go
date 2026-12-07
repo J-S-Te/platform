@@ -861,6 +861,14 @@ func handleSubsystemProvisioningConnection(ctx context.Context, connection net.C
 		if imageProvider, ok := executor.(subsystemImageReadinessProvider); ok {
 			if reported, imageErr := imageProvider.SubsystemImageReadiness(operationContext, request.Code, request.Environment); imageErr == nil {
 				images = reported
+			} else {
+				// 留空表示未验证，但必须留下具体原因：否则现场只能看到“镜像就绪状态未上报”，
+				// 无法区分是代理版本旧、Docker 不可用还是镜像身份核验失败。
+				requestID := strings.TrimSpace(request.RequestID)
+				if requestID == "" {
+					requestID = "-"
+				}
+				fmt.Fprintf(os.Stderr, "[subsystem-provisioner] request_id=%s image readiness unavailable for %s/%s: %v\n", requestID, request.Code, request.Environment, imageErr)
 			}
 		}
 		if capabilityErr != nil {

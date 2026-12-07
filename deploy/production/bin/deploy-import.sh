@@ -229,7 +229,7 @@ import_package() (
   record="$manifest_dir/${component}-${version}.imported"
   record_temporary="$(mktemp "$manifest_dir/.${component}-${version}.imported.XXXXXX")"
   {
-    printf 'COMPONENT=%s\nVERSION=%s\nIMAGE_REF=%s\nSOURCE_IMAGE_IDS=%s\nIMAGE_DIGEST=%s\nPACKAGE_SHA256=%s\n' "$component" "$version" "$pushed" "$image_ids" "$digest" "$(sha256sum "$archive" | awk '{print $1}')"
+    printf 'COMPONENT=%s\nVERSION=%s\nIMAGE_REF=%s\nIMAGES=%s\nSOURCE_IMAGE_IDS=%s\nIMAGE_DIGEST=%s\nPACKAGE_SHA256=%s\n' "$component" "$version" "$pushed" "$images" "$image_ids" "$digest" "$(sha256sum "$archive" | awk '{print $1}')"
     if [[ "$component" == common ]]; then
       printf 'FILE_GATEWAY_IMAGE_REF=%s\n' "$pushed_gateway"
       [[ -z "$pushed_proxy" ]] || printf 'DOCKER_SOCKET_PROXY_IMAGE_REF=%s\n' "$pushed_proxy"
