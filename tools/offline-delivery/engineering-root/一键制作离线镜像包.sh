@@ -134,7 +134,7 @@ usage() {
 组件规则：
   common、platform、frontend 和 deployment-assets 是基础平台/基础设施，始终打包。
   可选业务系统：customer-opportunity, customer-portal, contract, project,
-                  settlement, data-analysis
+                  reimbursement, settlement, data-analysis
   --components all     打包全部业务系统（默认）
   --components none    只打包基础平台与基础设施
   --extend-from        复用基线中的 common/platform/frontend/assets，
@@ -438,7 +438,7 @@ fi
 [[ "$version" =~ ^[A-Za-z0-9._-]+$ && "$version" != . && "$version" != .. ]] ||
   die '版本号只允许字母、数字、点、下划线和连字符'
 
-optional_components='customer-opportunity customer-portal contract project settlement data-analysis'
+optional_components='customer-opportunity customer-portal contract project reimbursement settlement data-analysis'
 if [[ "$components_explicit" != true && -t 0 ]]; then
   printf '\n基础平台必选：common + platform + frontend + deployment-assets\n'
   printf '可选业务系统：%s\n' "$optional_components"
@@ -469,7 +469,7 @@ normalize_components() {
       common|platform|frontend)
         # 基础组件始终包含，显式写入时不重复。
         ;;
-      customer-opportunity|customer-portal|contract|project|settlement|data-analysis)
+      customer-opportunity|customer-portal|contract|project|reimbursement|settlement|data-analysis)
         case "$requested" in *" $token "*) ;; *) requested="${requested}${token} " ;; esac
         ;;
       *) die "不支持的打包组件：${token}" ;;
@@ -501,6 +501,7 @@ if [[ "$legacy_license_mode" == upgrade ]]; then
       customer-portal) legacy_app=customer_portal ;;
       contract) legacy_app=contract_management ;;
       project) legacy_app=project_management ;;
+      reimbursement) legacy_app=reimbursement ;;
       settlement) legacy_app=settlement ;;
       data-analysis) legacy_app=data_analysis ;;
     esac
@@ -708,8 +709,21 @@ validate_extension_baseline() {
     die "基线镜像包不是 linux/amd64：${package}"
 }
 
+# validate_extension_asset_compatibility 拒绝新增系统复用不具备接入能力的旧平台资产。
+# 参数：asset_package为已通过摘要核验的基线资产包。
+# 返回值：所选业务描述符和运行模板齐全时返回0，缺失时拒绝增量制作。
 validate_extension_asset_compatibility() {
   local asset_package="$1" profile
+  if [[ " ${selected_optional_components} " == *' reimbursement '* ]]; then
+    profile="$(tar -xOf "$asset_package" subsystems.d/reimbursement-prod.yaml 2>/dev/null)" ||
+      die '基线 deployment-assets 缺少报销生产清单；请先制作完整基线，不能复用旧平台资产'
+    grep -Fq 'reimbursement_project_reference_read' <<<"$profile" &&
+      grep -Fq 'project_reimbursement_cost_write' <<<"$profile" &&
+      grep -Fq 'catalog_sync_service: reimbursement-catalog-sync' <<<"$profile" ||
+      die '基线报销清单缺少独立项目凭据或目录发布；请重做完整基线'
+    tar -xOf "$asset_package" subsystem-templates/reimbursement.env.example >/dev/null 2>&1 ||
+      die '基线 deployment-assets 缺少报销受控运行模板；请重做完整基线'
+  fi
   case " ${selected_optional_components} " in
     *' data-analysis '*)
       profile="$(tar -xOf "$asset_package" subsystems.d/data-analysis-prod.yaml 2>/dev/null)" ||

@@ -129,7 +129,7 @@ usage() {
 待授权/待平台采用会显示 WAITING，基础平台就绪不等于全部业务已正式激活。
 
 可用子系统：
-  customer-opportunity, customer-portal, contract, project, settlement, data-analysis
+  customer-opportunity, customer-portal, contract, project, reimbursement, settlement, data-analysis
 EOF
 }
 
@@ -163,16 +163,48 @@ configure_legacy_license_mode() {
   fi
 }
 
+# subsystem_application_of 将受控组件码转换为稳定应用码。
+# 参数：第一个参数为已选择的业务组件。
+# 返回值：对应application_code；未知组件拒绝。
 subsystem_application_of() {
   case "$1" in
     customer-opportunity) printf '%s\n' customer_and_opportunity ;;
     customer-portal) printf '%s\n' customer_portal ;;
     contract) printf '%s\n' contract_management ;;
     project) printf '%s\n' project_management ;;
+    reimbursement) printf '%s\n' reimbursement ;;
     settlement) printf '%s\n' settlement ;;
     data-analysis) printf '%s\n' data_analysis ;;
     *) die "不支持的授权迁移子系统：$1" ;;
   esac
+}
+
+# workflow_proof_json 只提取最后一份带 status 的授权证明 JSON。
+# 容器输出可能混入启动期 GORM/INFO 日志；把整段交给 jq 会解析失败，把已生效的授权
+# 误判为 WAITING_AUTHORIZATION（现场已见）。找不到时返回非零，由调用方进入待完成状态，
+# 不得把未知输出当作授权成功。
+# 参数：无；从标准输入读取。
+# 返回值：找到返回0并输出单行 JSON；否则返回2。
+workflow_proof_json() {
+  python3 -c '
+import json
+import sys
+
+best = ""
+for raw in sys.stdin:
+    line = raw.strip()
+    if not line.startswith("{"):
+        continue
+    try:
+        value = json.loads(line)
+    except Exception:
+        continue
+    if isinstance(value, dict) and isinstance(value.get("status"), str):
+        best = line
+if not best:
+    sys.exit(2)
+sys.stdout.write(best + "\n")
+'
 }
 
 validate_legacy_approval_file() {
@@ -272,6 +304,9 @@ install_operations_tool() {
 # 段落搬位置（例如 runtime-approvals 挂载在服务之间移动），漏掉就会让 Agent 读不到
 # 批准文件。因此这里反过来做：解析现有编排的模块启用状态，把同一状态套用到新模板。
 # ---------------------------------------------------------------------------
+# package_component_of 从固定包名格式识别真实组件归属。
+# 参数：第一个参数为已核验介质路径。
+# 返回值：组件码；不匹配任何受控格式时返回unknown。
 package_component_of() {
   case "$(basename -- "$1")" in
     common-infrastructure-linux-amd64.tar.gz) printf '%s\n' common ;;
@@ -281,12 +316,16 @@ package_component_of() {
     customer-portal-backend-*-linux-amd64.tar.gz) printf '%s\n' customer-portal ;;
     contract-backend-*-linux-amd64.tar.gz) printf '%s\n' contract ;;
     project-backend-*-linux-amd64.tar.gz) printf '%s\n' project ;;
+    reimbursement-backend-*-linux-amd64.tar.gz) printf '%s\n' reimbursement ;;
     settlement-backend-*-linux-amd64.tar.gz) printf '%s\n' settlement ;;
     data-analysis-backend-*-linux-amd64.tar.gz) printf '%s\n' data-analysis ;;
     *) printf '%s\n' unknown ;;
   esac
 }
 
+# package_pattern_of 返回指定组件唯一允许的包名模式。
+# 参数：第一个参数为业务或基础组件码。
+# 返回值：预定义包名模式；未知组件拒绝。
 package_pattern_of() {
   case "$1" in
     common) printf '%s\n' 'common-infrastructure-linux-amd64.tar.gz' ;;
@@ -296,6 +335,7 @@ package_pattern_of() {
     customer-portal) printf '%s\n' 'customer-portal-backend-*-linux-amd64.tar.gz' ;;
     contract) printf '%s\n' 'contract-backend-*-linux-amd64.tar.gz' ;;
     project) printf '%s\n' 'project-backend-*-linux-amd64.tar.gz' ;;
+    reimbursement) printf '%s\n' 'reimbursement-backend-*-linux-amd64.tar.gz' ;;
     settlement) printf '%s\n' 'settlement-backend-*-linux-amd64.tar.gz' ;;
     data-analysis) printf '%s\n' 'data-analysis-backend-*-linux-amd64.tar.gz' ;;
     *) die "未知组件：$1" ;;
@@ -890,6 +930,13 @@ workflow_finish_controlled() {
       workflow_wait controlled WAITING_AUTHORIZATION
       return 0
     fi
+    # 资产可能是旧介质：即使 deploy.sh 仍把容器启动日志混在 stdout，也只解析最后
+    # 一份 proof JSON；无法解析时保持待完成，不放宽为授权成功。
+    if ! license_facts="$(printf '%s\n' "$license_facts" | workflow_proof_json)"; then
+      installation_pending=true
+      workflow_wait controlled WAITING_AUTHORIZATION
+      return 0
+    fi
     for app in "${selected_applications[@]}"; do
       if ! jq -e --arg app "$app" '.status == "ENFORCED" and (.applications | index($app) != null)' <<< "$license_facts" >/dev/null; then
         installation_pending=true
@@ -940,7 +987,7 @@ if [[ -n "$subsystems_source_raw" ]]; then
   normalized_subsystems="${subsystems_source_raw//,/ }"
   for requested_subsystem in $normalized_subsystems; do
     case "$requested_subsystem" in
-      customer-opportunity|customer-portal|contract|project|settlement|data-analysis) ;;
+      customer-opportunity|customer-portal|contract|project|reimbursement|settlement|data-analysis) ;;
       *) die "不支持的增量子系统：${requested_subsystem}" ;;
     esac
     [[ -n "${requested_subsystem_set[$requested_subsystem]:-}" ]] && continue
@@ -951,7 +998,7 @@ if [[ -n "$subsystems_source_raw" ]]; then
   if [[ "$deployment_mode" == add-subsystems && -n "${requested_subsystem_set[customer-portal]:-}" ]]; then
     requested_subsystem_set[customer-opportunity]=1
   fi
-  for requested_subsystem in customer-opportunity customer-portal contract project settlement data-analysis; do
+  for requested_subsystem in customer-opportunity customer-portal contract project reimbursement settlement data-analysis; do
     [[ -z "${requested_subsystem_set[$requested_subsystem]:-}" ]] || requested_subsystems+=("$requested_subsystem")
   done
 fi
@@ -1166,6 +1213,7 @@ for package_path in "${image_packages[@]}"; do
     customer-portal-backend-*-linux-amd64.tar.gz) package_component=customer-portal ;;
     contract-backend-*-linux-amd64.tar.gz) package_component=contract ;;
     project-backend-*-linux-amd64.tar.gz) package_component=project ;;
+    reimbursement-backend-*-linux-amd64.tar.gz) package_component=reimbursement ;;
     settlement-backend-*-linux-amd64.tar.gz) package_component=settlement ;;
     data-analysis-backend-*-linux-amd64.tar.gz) package_component=data-analysis ;;
     *) die "不支持的镜像包文件名：${package_name}" ;;
@@ -1400,6 +1448,7 @@ if [[ "$deployment_mode" == add-subsystems ]]; then
       customer-portal) package_pattern='customer-portal-backend-*-linux-amd64.tar.gz' ;;
       contract) package_pattern='contract-backend-*-linux-amd64.tar.gz' ;;
       project) package_pattern='project-backend-*-linux-amd64.tar.gz' ;;
+      reimbursement) package_pattern='reimbursement-backend-*-linux-amd64.tar.gz' ;;
       settlement) package_pattern='settlement-backend-*-linux-amd64.tar.gz' ;;
       data-analysis) package_pattern='data-analysis-backend-*-linux-amd64.tar.gz' ;;
     esac
@@ -1623,7 +1672,7 @@ fi
 if [[ "$check_only" != true ]]; then
   workflow_components=(common platform frontend)
   if [[ "$deployment_mode" == install ]]; then
-    for workflow_component in customer-opportunity customer-portal contract project settlement data-analysis; do
+    for workflow_component in customer-opportunity customer-portal contract project reimbursement settlement data-analysis; do
       [[ -z "${package_components[$workflow_component]:-}" ]] || workflow_components+=("$workflow_component")
     done
     workflow_stage_list=(host-deps assets packages configure common-import platform-import platform frontend-import frontend license-prepare)
