@@ -554,6 +554,7 @@ class Inspection:
             raise Invalid("delivery lacks a unique complete platform/assets baseline")
         self.report["components"] = sorted(self.packages)
         self.report["applications"] = sorted(APPS[component] for component in self.packages if component in APPS)
+        self.reused_components = {}
         if "BUILD_INFO.txt" in self.manifest:
             info = env_document(self.raw("BUILD_INFO.txt"))
             if not VERSION.fullmatch(info.get("RELEASE_VERSION", "")) or info.get("TARGET_PLATFORM") != "linux/amd64":
@@ -562,12 +563,25 @@ class Inspection:
                 raise Invalid("build information contains an invalid input digest")
             self.build_info = info
             self.report["release_version"] = info["RELEASE_VERSION"]
+            for item in info.get("REUSED_COMPONENTS", "").split(","):
+                if not item:
+                    continue
+                name, separator, digest = item.partition(":")
+                if not separator or name not in COMPONENTS or not HEX.fullmatch(digest) or name in self.reused_components:
+                    raise Invalid("build information contains invalid reused component declaration")
+                self.reused_components[name] = digest
         else:
             versions = {package["version"] for component, package in self.packages.items() if component in APPS}
             if len(versions) > 1:
                 raise Invalid("business packages mix release versions")
             self.report["release_version"] = next(iter(versions), self.packages["platform"]["version"])
-        if any(package["version"] != self.report["release_version"] for component, package in self.packages.items() if component in APPS):
+        for component, package in self.packages.items():
+            if component not in APPS:
+                continue
+            if package["version"] == self.report["release_version"]:
+                continue
+            if self.reused_components.get(component) == self.actual[package["archive"]]:
+                continue
             raise Invalid("business package version differs from delivery release")
         self.current_id = "media.compatibility"
         compatibility = env_document(self.raw("PLATFORM_ASSETS_COMPATIBILITY.env"),

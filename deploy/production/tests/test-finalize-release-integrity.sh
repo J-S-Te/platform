@@ -13,9 +13,22 @@ mkdir -p "$media" "$profiles" "$workspace/platform"
 
 config_digest="sha256:$(printf 'a%.0s' {1..64})"
 package_name="platform-backend-test-linux-amd64.tar.gz"
-printf 'PACKAGE_FORMAT=2\nCOMPONENT=platform\nVERSION=test\nPLATFORM=linux/amd64\nIMAGES=uip-package/platform:test\nIMAGE_CONFIG_DIGESTS=%s\n' \
+printf 'PACKAGE_FORMAT=2\nCOMPONENT=platform\nVERSION=test-old\nPLATFORM=linux/amd64\nIMAGES=uip-package/platform:test\nIMAGE_CONFIG_DIGESTS=%s\n' \
   "$config_digest" > "$work/package.env"
-tar -czf "$media/$package_name" -C "$work" package.env
+printf 'image-bytes\n' > "$work/dummy"
+tar -cf "$work/images.tar" -C "$work" dummy
+(cd "$work" && sha256sum images.tar > SHA256SUMS)
+mkdir -p "$work/baseline"
+tar -czf "$work/baseline/platform-backend-test-old-linux-amd64.tar.gz" -C "$work" package.env SHA256SUMS images.tar
+# 复用真实组件包重封装路径，再交给 finalize：验证重封装包仍能通过验签。
+bash "$deploy/bin/repack-offline-component.sh" --component platform \
+  --baseline-package "$work/baseline/platform-backend-test-old-linux-amd64.tar.gz" \
+  --version test --output "$media" >/dev/null
+[[ "$(tar -xOf "$media/$package_name" package.env | awk -F= '$1=="VERSION"{print $2}')" == test ]] || {
+  echo 'repacked component version was not rewritten' >&2; exit 1; }
+[[ "$(tar -xOf "$media/$package_name" images.tar | sha256sum | awk '{print $1}')" == \
+   "$(sha256sum "$work/images.tar" | awk '{print $1}')" ]] || {
+  echo 'repacked component changed images.tar' >&2; exit 1; }
 package_sha="$(sha256sum "$media/$package_name" | awk '{print $1}')"
 package_size="$(wc -c < "$media/$package_name" | tr -d ' ')"
 printf '%s  %s\n' "$package_sha" "$package_name" > "$media/$package_name.sha256"

@@ -1,0 +1,46 @@
+name: Offline Reuse Plan
+
+# 只计算本仓库的组件重建矩阵。多仓离线构建时，各仓库分别运行同一脚本，
+# 合并 rebuild 列表后传给 --rebuild；deployment-assets 始终重建。
+
+on:
+  pull_request:
+    paths:
+      - 'internal/**'
+      - 'cmd/**'
+      - 'migrations/**'
+      - 'deploy/production/**'
+      - 'tools/offline-delivery/**'
+      - 'Dockerfile'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Compute component rebuild matrix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute rebuild matrix
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+          else
+            base="origin/main"
+          fi
+          python3 deploy/production/bin/offline-component-matrix.py \
+            --repo platform --base "$base" --head HEAD --format json \
+            | tee offline-reuse-matrix.json
+
+      - name: Upload matrix
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-reuse-matrix
+          path: offline-reuse-matrix.json

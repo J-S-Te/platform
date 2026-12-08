@@ -29,6 +29,7 @@ SCHEMA = "urn:uip:build-evidence:v1"
 VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+REUSED_COMPONENTS_FILE = "REUSED_COMPONENTS.env"
 BUILDER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,255}$")
 FROM_RE = re.compile(r"^\s*FROM\s+([^\s]+)", re.IGNORECASE)
 
@@ -94,9 +95,29 @@ def verify_sidecar(archive: Path, expected: str) -> None:
         raise EvidenceError(f"镜像包 sidecar 与归档不一致：{archive.name}")
 
 
+def read_reused_components(output_root: Path) -> dict[str, str]:
+    """读取本批次显式复用的组件及其基线归档摘要；缺失时返回空映射。"""
+    path = output_root / REUSED_COMPONENTS_FILE
+    if not path.exists():
+        return {}
+    if path.is_symlink() or not path.is_file():
+        raise EvidenceError("复用组件清单不是安全普通文件")
+    reused: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, separator, digest = line.partition("=")
+        if not separator or not name or not SHA256_RE.fullmatch(digest) or name in reused:
+            raise EvidenceError("复用组件清单行格式错误")
+        reused[name] = digest
+    return reused
+
+
 def collect_packages(output_root: Path, version: str, platform: str) -> list[dict]:
     packages: list[dict] = []
     seen_components: set[str] = set()
+    reused_components = read_reused_components(output_root)
     for archive in sorted(output_root.glob("*-linux-amd64.tar.gz")):
         if archive.name.startswith("host-dependencies-"):
             continue
@@ -108,8 +129,11 @@ def collect_packages(output_root: Path, version: str, platform: str) -> list[dic
         component = metadata.get("COMPONENT", "")
         if component in seen_components or component not in DOCKERFILES:
             raise EvidenceError(f"镜像包组件未知或重复：{component or archive.name}")
+        archive_digest = sha256_file(archive)
         if metadata.get("VERSION") != version:
-            raise EvidenceError(f"镜像包版本与构建版本不一致：{archive.name}")
+            # 只允许本批显式复用、且归档摘要与复用清单完全一致的基线组件保留旧版本。
+            if reused_components.get(component) != archive_digest:
+                raise EvidenceError(f"镜像包版本与构建版本不一致：{archive.name}")
         if metadata.get("PLATFORM") != platform:
             raise EvidenceError(f"镜像包平台与构建平台不一致：{archive.name}")
         images = [item for item in metadata.get("IMAGES", "").split(",") if item]
@@ -119,7 +143,6 @@ def collect_packages(output_root: Path, version: str, platform: str) -> list[dic
         for digest in digests:
             if not DIGEST_RE.match(digest):
                 raise EvidenceError(f"镜像配置摘要格式错误：{archive.name}")
-        archive_digest = sha256_file(archive)
         verify_sidecar(archive, archive_digest)
         seen_components.add(component)
         packages.append({

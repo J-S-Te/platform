@@ -20,6 +20,11 @@ component_selection=""
 components_explicit=false
 portal_directory_mode="${PORTAL_CUSTOMER_DIRECTORY_MODE:-crm}"
 extend_from=""
+reuse_from=""
+reuse_rebuild_raw=""
+reuse_mode=false
+reuse_components=""
+build_components=""
 license_file=""
 runtime_approval_dir=""
 runtime_approval_approved=false
@@ -72,6 +77,10 @@ usage() {
   --portal-customer-directory-mode crm|local
                                   发行依赖选择，默认crm；CLI优先于PORTAL_CUSTOMER_DIRECTORY_MODE，运行来源另配
   --extend-from <交付目录>       基于已校验交付增量构建子系统
+  --reuse-from <交付目录>        复用基线中的镜像组件，只构建 --rebuild 指定组件
+  --rebuild <列表>               本次重建的组件；未列出的组件原样复用基线包
+                                  （保留原组件版本），不重建镜像。缺省等于全部
+                                  组件；none 表示全部复用
   --reuse-host-deps-from <目录>  在 macOS 上复用已校验的 Ubuntu 宿主依赖包
   --skip-host-deps                 不交付宿主依赖包（仅限目标机已安装依赖）
   --preflight-only                 检查正式构建输入、工具、Docker、空间和宿主依赖来源
@@ -185,6 +194,8 @@ while (($#)); do
     --portal-customer-directory-mode) portal_directory_mode="${2:?缺少Portal发行来源}"; shift 2 ;;
     --components) component_selection="${2:?--components 缺少参数}"; components_explicit=true; shift 2 ;;
     --extend-from) extend_from="${2:?--extend-from 缺少参数}"; shift 2 ;;
+    --reuse-from) reuse_from="${2:?--reuse-from 缺少参数}"; shift 2 ;;
+    --rebuild) reuse_rebuild_raw="${2:?--rebuild 缺少参数}"; shift 2 ;;
     --reuse-host-deps-from) reuse_host_deps_from="${2:?--reuse-host-deps-from 缺少参数}"; shift 2 ;;
     --skip-host-deps) skip_host_deps=true; shift ;;
     --preflight-only) preflight_only=true; shift ;;
@@ -520,13 +531,62 @@ if [[ "$legacy_license_mode" == upgrade ]]; then
     fi
   done
 fi
-if [[ -n "$extend_from" ]]; then
+if [[ -n "$reuse_from" && -n "$extend_from" ]]; then
+  die '--reuse-from 与 --extend-from 不能同时使用'
+fi
+if [[ -n "$reuse_rebuild_raw" && -z "$reuse_from" ]]; then
+  die '--rebuild 必须与 --reuse-from 一起使用'
+fi
+if [[ -n "$reuse_from" ]]; then
+  [[ -d "$reuse_from" && ! -L "$reuse_from" ]] || die '--reuse-from 必须是已解压的安全交付目录'
+  reuse_from="$(cd -- "$reuse_from" && pwd)"
+  [[ -f "$reuse_from/SHA256SUMS" && ! -L "$reuse_from/SHA256SUMS" ]] ||
+    die '复用基线缺少安全 SHA256SUMS，请使用已解压的完整交付目录'
+  reuse_mode=true
+  components="common platform frontend${selected_optional_components:+ ${selected_optional_components}}"
+  if [[ -z "$reuse_rebuild_raw" ]]; then
+    build_components="$components"
+  else
+    rebuild_clean="${reuse_rebuild_raw//,/ }"
+    rebuild_clean="$(printf '%s\n' "$rebuild_clean" | awk '{$1=$1; print}')"
+    if [[ "$rebuild_clean" == none ]]; then
+      build_components=""
+    else
+    for token in $rebuild_clean; do
+      case "$token" in
+        none) die '--rebuild none 不能与其他组件混用' ;;
+        assets|host-deps|all) die "不能通过 --rebuild 指定 $token；assets 始终重建" ;;
+      esac
+      case " $components " in
+        *" $token "*) ;;
+        *) die "重建组件不在本次交付范围内：$token" ;;
+      esac
+      case " $build_components " in
+        *" $token "*) die "重建组件重复：$token" ;;
+      esac
+      build_components="${build_components}${build_components:+ }$token"
+    done
+    fi
+  fi
+  reuse_components=""
+  for token in $components; do
+    case " $build_components " in
+      *" $token "*) ;;
+      *) reuse_components="${reuse_components}${reuse_components:+ }$token" ;;
+    esac
+  done
+  info "复用基线：$reuse_from"
+  info "本次重建组件：${build_components:-无}"
+  info "本次复用组件：${reuse_components:-无}"
+elif [[ -n "$extend_from" ]]; then
   [[ "$components_explicit" == true ]] || die '--extend-from 必须同时显式指定 --components'
   [[ -n "$selected_optional_components" ]] || die '--extend-from 至少需要一个业务子系统，不接受 --components none'
   components="$selected_optional_components"
+  build_components="$components"
   info '增量制作模式：必选基础组件从已校验基线复用，不重新构建'
 else
   components="common platform frontend${selected_optional_components:+ ${selected_optional_components}}"
+  build_components="$components"
   info "必选基础组件：common platform frontend assets"
 fi
 info "可选业务组件：${selected_optional_components:-无}"
@@ -606,6 +666,86 @@ verify_bound_sidecar() {
   ' "$sidecar")" || die "基线 sidecar 必须只绑定当前文件：${sidecar}"
   actual="$(sha256sum "$file" | awk '{print tolower($1)}')"
   [[ "$actual" == "$expected" ]] || die "基线交付文件摘要不一致：${file}"
+}
+
+# component_package_pattern 返回组件在交付目录中的固定包名模式。
+# 参数：组件码。
+# 返回值：唯一匹配模式；未知组件失败。
+component_package_pattern() {
+  case "$1" in
+    common) printf '%s\n' 'common-infrastructure-linux-amd64.tar.gz' ;;
+    platform) printf '%s\n' 'platform-backend-*-linux-amd64.tar.gz' ;;
+    frontend) printf '%s\n' 'frontend-*-linux-amd64.tar.gz' ;;
+    customer-opportunity) printf '%s\n' 'customer-opportunity-backend-*-linux-amd64.tar.gz' ;;
+    customer-portal) printf '%s\n' 'customer-portal-backend-*-linux-amd64.tar.gz' ;;
+    contract) printf '%s\n' 'contract-backend-*-linux-amd64.tar.gz' ;;
+    project) printf '%s\n' 'project-backend-*-linux-amd64.tar.gz' ;;
+    reimbursement) printf '%s\n' 'reimbursement-backend-*-linux-amd64.tar.gz' ;;
+    settlement) printf '%s\n' 'settlement-backend-*-linux-amd64.tar.gz' ;;
+    data-analysis) printf '%s\n' 'data-analysis-backend-*-linux-amd64.tar.gz' ;;
+    *) return 1 ;;
+  esac
+}
+
+# find_baseline_component 在已解压基线中定位唯一组件包。
+# 参数：基线目录、组件码。
+# 返回值：标准输出包路径；缺失或多份时失败关闭。
+find_baseline_component() {
+  local dir="$1" component="$2" pattern
+  pattern="$(component_package_pattern "$component")" || die "未知复用组件：$component"
+  local matches=()
+  shopt -s nullglob
+  matches=("$dir"/$pattern)
+  shopt -u nullglob
+  ((${#matches[@]} == 1)) || die "复用基线中 $component 组件包必须恰好一份"
+  printf '%s\n' "${matches[0]}"
+}
+
+# find_baseline_assets 定位基线的唯一部署资产包。
+find_baseline_assets() {
+  local dir="$1"
+  local matches=()
+  shopt -s nullglob
+  matches=("$dir"/deployment-assets-*.tar.gz)
+  shopt -u nullglob
+  ((${#matches[@]} == 1)) || die '复用基线中 deployment-assets 必须恰好一份'
+  printf '%s\n' "${matches[0]}"
+}
+
+# validate_reuse_baseline 校验复用组件与基线一致性，并阻止跨共享输入的旧资产复用。
+# 参数：无，读取 reuse_from/reuse_components。
+# 返回值：全部校验通过返回0；任何不一致失败关闭。
+validate_reuse_baseline() {
+  local component package pattern
+  ( cd "$reuse_from" && sha256sum --check SHA256SUMS >/dev/null 2>&1 ) ||
+    die '复用基线 SHA256SUMS 校验失败，拒绝复用'
+  for component in $reuse_components; do
+    package="$(find_baseline_component "$reuse_from" "$component")"
+    verify_bound_sidecar "$package"
+    grep -Fq "  $(basename -- "$package")" "$reuse_from/SHA256SUMS" ||
+      die "复用基线 SHA256SUMS 未绑定 $component 组件包"
+    [[ "$(tar -xOf "$package" package.env | awk -F= '$1=="COMPONENT"{print $2; exit}')" == "$component" ]] ||
+      die "复用基线组件元数据不匹配：$component"
+    tar -xOf "$package" package.env | grep -Fxq 'PLATFORM=linux/amd64' ||
+      die "复用基线组件不是 linux/amd64：$component"
+    [[ "$(tar -tzf "$package" | LC_ALL=C sort | tr '\n' ' ')" == 'SHA256SUMS images.tar package.env ' ]] ||
+      die "复用基线组件包条目不符合受控格式：$component"
+  done
+  case " $reuse_components " in
+    *' common '*|*' platform '*|*' frontend '*)
+      [[ -f "$reuse_from/PLATFORM_ASSETS_COMPATIBILITY.env" && ! -L "$reuse_from/PLATFORM_ASSETS_COMPATIBILITY.env" ]] ||
+        die '复用基础组件需要基线的 PLATFORM_ASSETS_COMPATIBILITY.env'
+      local saved_baseline_dir="$baseline_dir"
+      baseline_dir="$reuse_from"
+      validate_platform_assets_compatibility \
+        "$reuse_from/PLATFORM_ASSETS_COMPATIBILITY.env" \
+        "$(find_baseline_component "$reuse_from" common)" \
+        "$(find_baseline_component "$reuse_from" platform)" \
+        "$(find_baseline_component "$reuse_from" frontend)" \
+        "$(find_baseline_assets "$reuse_from")"
+      baseline_dir="$saved_baseline_dir"
+      ;;
+  esac
 }
 
 # Platform API、subsystem-provisioner、File Gateway、统一前端和生产部署资产
@@ -740,8 +880,11 @@ validate_extension_asset_compatibility() {
 
 platform_assets_input_digest="$(platform_assets_input_fingerprint)"
 [[ "$platform_assets_input_digest" =~ ^[a-f0-9]{64}$ ]] || die '无法计算 Platform/部署资产共享输入指纹'
-
 baseline_dir=""
+if [[ "$reuse_mode" == true ]]; then
+  validate_reuse_baseline
+  info '复用基线组件校验通过'
+fi
 if [[ -n "$extend_from" ]]; then
   case "$extend_from" in /*) ;; *) extend_from="${script_dir}/${extend_from}" ;; esac
   [[ -d "$extend_from" && ! -L "$extend_from" ]] || die "--extend-from 必须是已解压的安全交付目录：${extend_from}"
@@ -906,13 +1049,77 @@ if [[ "$license_enabled" == true ]]; then
   fi
 fi
 
-for component_name in $components; do
+reuse_marker=""
+if [[ "$reuse_mode" == true && -n "$reuse_components" ]]; then
+  mkdir -p -- "$output_dir"
+  reuse_marker="$output_dir/REUSED_COMPONENTS.env"
+  : > "$reuse_marker"
+  for component_name in $reuse_components; do
+    package="$(find_baseline_component "$reuse_from" "$component_name")"
+    printf '%s=%s\n' "$component_name" "$(sha256sum "$package" | awk '{print tolower($1)}')" >> "$reuse_marker"
+  done
+  chmod 600 "$reuse_marker"
+fi
+
+assets_built_early=false
+if [[ "$reuse_mode" == true && -z "$build_components" ]]; then
+  printf '\n========== 生成部署资产（先于复用组件） ==========\n'
+  if [[ "$license_enabled" == true ]]; then
+    bash "$builder" --portal-customer-directory-mode "$portal_directory_mode" \
+      --component assets --version "$version" --output "$output_dir" \
+      --selected-components "$selected_optional_components" \
+      "${license_assets_args[@]}"
+  else
+    bash "$builder" --portal-customer-directory-mode "$portal_directory_mode" \
+      --component assets --version "$version" --output "$output_dir" \
+      --selected-components "$selected_optional_components"
+  fi
+  assets_built_early=true
+fi
+
+build_list="$components"
+[[ "$reuse_mode" != true ]] || build_list="$build_components"
+for component_name in $build_list; do
   printf '\n========== 构建 %s（linux/amd64） ==========\n' "$component_name"
   bash "$builder" --portal-customer-directory-mode "$portal_directory_mode" \
     --component "$component_name" --version "$version" --output "$output_dir" \
     --selected-components "$selected_optional_components" \
     ${license_assets_args[@]+"${license_assets_args[@]}"}
 done
+
+if [[ "$reuse_mode" == true && -n "$reuse_components" ]]; then
+  printf '\n========== 复用组件（保留基线组件版本） ==========\n'
+  reuse_audit="${output_dir}.reuse-audit.txt"
+  {
+    printf 'BASE_DELIVERY=%s\n' "$reuse_from"
+    printf 'BASE_SHA256SUMS_SHA256=%s\n' "$(sha256sum "$reuse_from/SHA256SUMS" | awk '{print tolower($1)}')"
+    printf 'RELEASE_VERSION=%s\n' "$version"
+  } > "$reuse_audit"
+  for component_name in $reuse_components; do
+    baseline_package="$(find_baseline_component "$reuse_from" "$component_name")"
+    baseline_name="$(basename -- "$baseline_package")"
+    printf '\n---------- 复用 %s ----------\n' "$component_name"
+    [[ ! -e "$output_dir/$baseline_name" && ! -L "$output_dir/$baseline_name" ]] ||
+      die "复用组件目标已存在：$baseline_name"
+    install -m 600 "$baseline_package" "$output_dir/$baseline_name"
+    install -m 600 "$baseline_package.sha256" "$output_dir/$baseline_name.sha256"
+    if [[ "$component_name" == frontend ]]; then
+      [[ -f "$reuse_from/frontend-modules.json" && ! -L "$reuse_from/frontend-modules.json" ]] ||
+        die '复用 frontend 时基线缺少 frontend-modules.json'
+      install -m 600 "$reuse_from/frontend-modules.json" "$output_dir/frontend-modules.json"
+    fi
+    {
+      printf 'REUSED_COMPONENT=%s\n' "$component_name"
+      printf 'REUSED_BASELINE_PACKAGE=%s\n' "$baseline_name"
+      printf 'REUSED_BASELINE_SHA256=%s\n' "$(sha256sum "$baseline_package" | awk '{print tolower($1)}')"
+      printf 'REUSED_MEDIA_PACKAGE=%s\n' "$baseline_name"
+      printf 'REUSED_COMPONENT_VERSION=%s\n' "$(tar -xOf "$baseline_package" package.env | awk -F= '$1=="VERSION"{print $2}')"
+      printf '\n'
+    } >> "$reuse_audit"
+  done
+  chmod 600 "$reuse_audit"
+  info "复用审计记录：$reuse_audit"
+fi
 
 if [[ -n "$baseline_dir" ]]; then
   # 先让底层构建器在空输出目录创建本次 BUILD_INFO，再添加已校验基线。
@@ -982,18 +1189,21 @@ if [[ "$skip_host_deps" != true ]]; then
 fi
 
 if [[ -z "$baseline_dir" ]]; then
-  printf '\n========== 生成部署资产 ==========\n'
-  if [[ "$license_enabled" == true ]]; then
-    info '携带商业授权：客户许可证经平台内置公钥验签后随部署资产交付'
-    bash "$builder" --portal-customer-directory-mode "$portal_directory_mode" \
-      --component assets --version "$version" --output "$output_dir" \
-      --selected-components "$selected_optional_components" \
-      "${license_assets_args[@]}"
-  else
-    bash "$builder" --portal-customer-directory-mode "$portal_directory_mode" \
-      --component assets --version "$version" --output "$output_dir" \
-      --selected-components "$selected_optional_components"
+  if [[ "$assets_built_early" != true ]]; then
+    printf '\n========== 生成部署资产 ==========\n'
+    if [[ "$license_enabled" == true ]]; then
+      info '携带商业授权：客户许可证经平台内置公钥验签后随部署资产交付'
+      bash "$builder" --portal-customer-directory-mode "$portal_directory_mode" \
+        --component assets --version "$version" --output "$output_dir" \
+        --selected-components "$selected_optional_components" \
+        "${license_assets_args[@]}"
+    else
+      bash "$builder" --portal-customer-directory-mode "$portal_directory_mode" \
+        --component assets --version "$version" --output "$output_dir" \
+        --selected-components "$selected_optional_components"
+    fi
   fi
+  [[ -z "$reuse_marker" ]] || rm -f -- "$reuse_marker"
 
   shopt -s nullglob
   output_common_matches=("$output_dir"/common-infrastructure-linux-amd64.tar.gz)

@@ -24,6 +24,8 @@ version="${OFFLINE_RELEASE_VERSION:-$(date -u +%Y%m%dT%H%M%SZ)}"
 output_root="${OFFLINE_OUTPUT_DIR:-$workspace_root/.artifacts/offline/$version}"
 output_explicit=false
 component="all"
+repack_component=""
+repack_baseline=""
 formal_build=false
 license_file=''
 license_snapshot=''
@@ -94,6 +96,8 @@ usage() {
   [--selected-components <可选项列表>] 按交付范围构建前端并投影部署 Compose/模板
   [--portal-customer-directory-mode crm|local] 发行依赖选择；缺省crm，CLI优先于PORTAL_CUSTOMER_DIRECTORY_MODE
   [--installation-scenario fresh|migrate|platform-only|expand --customer-id 客户标识]
+  [--repack-component <组件> --baseline-package <基线组件包>]
+                                  只重封装既有组件包到当前版本，不构建镜像
 
 可用组件：
   common                公共基础设施（含独立文件上传网关镜像）
@@ -148,6 +152,8 @@ while (($#)); do
     --reuse-approved-crm-image) reuse_approved_crm_image=true; shift ;;
     --installation-scenario) installation_scenario="${2:?缺少安装场景}"; shift 2 ;;
     --customer-id) installation_customer="${2:?缺少客户标识}"; shift 2 ;;
+    --repack-component) repack_component="${2:?缺少组件名称}"; shift 2 ;;
+    --baseline-package) repack_baseline="${2:?缺少基线组件包}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
@@ -158,6 +164,15 @@ if [[ "$output_explicit" == false && -z "${OFFLINE_OUTPUT_DIR:-}" ]]; then
 fi
 
 [[ "$version" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "版本号格式不正确" >&2; exit 2; }
+if [[ -n "$repack_component$repack_baseline" ]]; then
+  [[ -n "$repack_component" && -n "$repack_baseline" ]] || {
+    echo '--repack-component 与 --baseline-package 必须同时提供' >&2
+    exit 2
+  }
+  exec bash "$script_dir/repack-offline-component.sh" \
+    --component "$repack_component" --baseline-package "$repack_baseline" \
+    --version "$version" --output "$output_root"
+fi
 case "$installation_scenario" in ''|fresh|migrate|platform-only|expand) ;; *) echo '安装场景无效' >&2; exit 2 ;; esac
 [[ -n "$installation_scenario" || -z "$installation_customer" ]] || { echo '--customer-id 必须与安装场景同时提供' >&2; exit 2; }
 portal_directory_mode="$(offline_portal_directory_mode "$portal_directory_mode")" || exit 2
@@ -458,6 +473,12 @@ render_build_info() {
   printf 'DOCKER_SERVER_VERSION=%s\n' "$docker_server"
   printf 'BUILDX_VERSION=%s\n' "${buildx_version:-unavailable}"
   printf 'CLOCK_RECOVERY_GO_VERSION=%s\n' "$clock_recovery_go_version"
+  if [[ -f "$output_root/REUSED_COMPONENTS.env" && ! -L "$output_root/REUSED_COMPONENTS.env" ]]; then
+    printf 'REUSED_COMPONENTS='
+    awk -F= 'BEGIN{first=1} {if(!first)printf ","; printf "%s:%s", $1, $2; first=0}' \
+      "$output_root/REUSED_COMPONENTS.env"
+    printf '\n'
+  fi
 }
 
 check_build_info_baseline() (
@@ -992,6 +1013,7 @@ package_assets() (
     bin/export-license-inventory.py bin/frontend-network.py bin/check-frontend-network.sh bin/subsystem-runtime.py
     bin/delivery-inspect.py bin/delivery-inspect-images.py bin/delivery-inspect-v2.py bin/delivery-runtime.py bin/delivery-runtime.sh
     bin/deployment-session.py bin/deployment-plan.py bin/build-deployment-compatibility.py bin/deployment-workflow.sh bin/delivery-files.py
+    bin/repack-offline-component.sh
     bin/release-materials.py bin/release-workflow.py
     bin/provisioner-config-refresh.sh bin/publish-runtime-approvals.py bin/public-transport.sh bin/reload-public-certificate.sh
     bin/reconcile-public-transport-runtime.py

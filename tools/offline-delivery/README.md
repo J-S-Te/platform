@@ -76,3 +76,11 @@ macOS 可使用 `shasum -a 256 --check SHA256SUMS`。
 本次采用明确文件白名单，没有收录 `Key/`、私钥、Token、运行配置、`runtime/`、
 数据库或配置备份、`.artifacts/`、`outs/` 离线介质及客户材料、厂商签发工具私有材料。
 没有收录旧 V0.1 入口或额外的历史 preflight 脚本，也没有创建父工程 Git 仓库。
+
+## 组件级复用构建
+
+自 2026-12-07 起，根制作入口支持 --reuse-from <已解压交付目录> --rebuild <组件列表>：
+只重建列出的组件；未列出的组件原样复用基线中的组件包（保留基线组件版本与镜像标签，
+镜像归档与包内 SHA256SUMS 保持不变），deployment-assets 始终重建。
+不带这两个参数时仍全量构建。复用前会校验基线 SHA256SUMS、组件 sidecar、包内摘要与平台；
+复用基础组件时还要求基线的 PLATFORM_ASSETS_COMPATIBILITY.env 与当前共享输入指纹一致。

@@ -213,3 +213,24 @@ sudo bash ./服务器一键离线部署.sh \
 - 健康收敛为「每服务窗口 + 总预算」；`RestartCount` 只判稳定性窗口内新增，历史重启不判失败。
 - Keycloak 探针改为管理端口 `/health/ready`；发布证明做 OIDC 两级判定（master 硬性、租户 realm 404 仅告警）。
 - Temporal 仅在启用合同 / 项目 / CRM 任一消费子系统时启动。详见 `OFFLINE_RUNBOOK.md` 9.6。
+
+## 组件级复用（--reuse-from / --rebuild，2026-12-07 起）
+
+正式升级不再必须重建全部组件：
+
+- --reuse-from <已解压交付目录>：复用该基线中的镜像组件；
+- --rebuild <组件列表>：只重建列出的组件；未列出的组件原样复用基线中的组件包（保留基线组件版本与镜像标签，不重建、不改写摘要）；
+- deployment-assets 始终重建，用于绑定本次版本、交付范围、许可证与 deployment-compatibility.json；
+- 不传新参数时保持全量构建。
+
+基线要求：目录必须由同一发布链生成、包含可校验的 SHA256SUMS 与组件 sidecar；复用 common/platform/frontend 时还要求 PLATFORM_ASSETS_COMPATIBILITY.env，当前共享输入指纹必须与基线一致，否则拒绝复用。复用审计写入介质之外的 <输出目录>.reuse-audit.txt，不新增介质文件。
+
+示例：只重建平台，其余组件复用上一版解压目录：
+
+    ./一键制作离线镜像包.sh --reuse-from <上一版解压交付目录> --rebuild platform --components project,data-analysis ...
+
+CI 变更矩阵：`deploy/production/bin/offline-component-matrix.py` 按仓库变更路径输出 rebuild 列表；`.github/workflows/offline-reuse-plan.yml` 在 PR/手动触发时生成并上传矩阵。多仓构建时各仓库分别运行后合并 rebuild 列表。
+
+注意：common/platform/frontend 属于同一兼容单元。若当前共享输入指纹与基线不一致（例如平台或前端源码变化），必须一起重建 common/platform/frontend，只允许复用未变化的业务组件；脚本会按基线的 PLATFORM_ASSETS_COMPATIBILITY.env 拒绝不安全的复用。
+
+兼容边界：组件包格式、release spec/manifest、验签协议保持不变，已部署系统的旧 bin/deploy.sh import 仍可导入；数据库兼容声明仍由本次 assets 重建并按当前 platform migrations 生成。跨大版本、共享部署资产/平台/前端/common 变化、授权或交付范围变化时必须重建对应组件或完整基线。
