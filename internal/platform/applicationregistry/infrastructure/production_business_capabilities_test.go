@@ -10,7 +10,7 @@ func TestBusinessCapabilitiesCatalogCoversKnownApplications(t *testing.T) {
 	expected := map[string]int{
 		integratedContractApplicationCode:   6,
 		integratedCustomerApplicationCode:   2,
-		integratedProjectApplicationCode:    3,
+		integratedProjectApplicationCode:    5,
 		integratedSettlementApplicationCode: 3,
 		integratedPortalApplicationCode:     1,
 		"data_analysis":                     3,

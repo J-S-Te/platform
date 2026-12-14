@@ -90,6 +90,10 @@ func productionBusinessCapabilities() []productionBusinessCapability {
 
 		{Application: integratedProjectApplicationCode, Name: "native_project",
 			ToggleKeys: []string{"PROJECT_NATIVE_ENABLED"}},
+		{Application: integratedProjectApplicationCode, Name: "historical_project_import",
+			ToggleKeys: []string{"PROJECT_HISTORICAL_IMPORT_ENABLED"}},
+		{Application: integratedProjectApplicationCode, Name: "historical_project_expense",
+			ToggleKeys: []string{"PROJECT_HISTORICAL_EXPENSE_ENABLED"}},
 		{Application: integratedProjectApplicationCode, Name: "contract_integration",
 			ToggleKeys: []string{"CONTRACT_INTEGRATION_ENABLED"}},
 		{Application: integratedProjectApplicationCode, Name: "approval_validation",
