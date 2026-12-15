@@ -37,7 +37,7 @@
 | --- | --- | --- | --- |
 | [external-customer-identity-openapi.yaml](./openapi/external-customer-identity-openapi.yaml) | 外部客户身份预置与 Portal 应用角色收敛（预置登录账号但不设口令，口令初始化与 MFA 仍由平台管理员负责） | `POST /internal/external-users`、`POST /internal/application-roles`、`POST /internal/application-roles/revoke` | 否，补充契约 |
 | [file-gateway-v2-openapi.yaml](./openapi/file-gateway-v2-openapi.yaml) | File Gateway v2 上传会话/票据/内容/绑定全流程（仅本地目录存储） | `/api/v2/upload-sessions*`、`/api/v2/files/*`（9 个 path） | 否，补充契约 |
-| [owner-directory-openapi.yaml](./openapi/owner-directory-openapi.yaml) | 负责人目录机器接口，供 CRM 客户与商机子系统挑选负责人及其有效授权组织 | `GET /api/v1/internal/owner-directory` | 否，补充契约 |
+| [owner-directory-openapi.yaml](./openapi/owner-directory-openapi.yaml) | 负责人与组织目录机器接口：供子系统挑选负责人及其有效授权组织，并在历史数据导入时识别已停用或不存在的负责组织 | `GET /api/v1/internal/owner-directory`、`GET /api/v1/internal/organization-directory` | 否，补充契约 |
 
 维护边界（如实记录当前状态，避免高估覆盖）：
 

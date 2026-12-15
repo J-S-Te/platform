@@ -850,12 +850,14 @@ func (repository *GORMRepository) ListOrgUnits(ctx context.Context, tenantID, ke
 	database := applyOrganizationFilter(repository.database.WithContext(ctx).Model(&orgUnitModel{}), tenantID, keyword, status)
 	database = applyManagementAuthorizationScope(database, query, "id", "id")
 	var total int64
-	if err := database.Count(&total).Error; err != nil {
+	// Count 与列表查询各用独立 Session：复用同一 GORM 链会让前一次构建的语句污染
+	// 后续查询（DryRun 捕获的 SQL 会退化为重复的 count），也避免并发复用时的隐藏状态。
+	if err := database.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return application.PageResult[domain.OrgUnit]{}, fmt.Errorf("count organization units: %w", err)
 	}
 
 	var rows []orgUnitModel
-	if err := database.Order("path, sort_order, code").Limit(query.PageSize).Offset(pageOffset(query)).Find(&rows).Error; err != nil {
+	if err := database.Session(&gorm.Session{}).Order("path, sort_order, code").Limit(query.PageSize).Offset(pageOffset(query)).Find(&rows).Error; err != nil {
 		return application.PageResult[domain.OrgUnit]{}, fmt.Errorf("list organization units: %w", err)
 	}
 	items := make([]domain.OrgUnit, 0, len(rows))

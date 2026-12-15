@@ -299,6 +299,14 @@ func NewAPI(cfg config.Config) (*API, error) {
 		_ = logFile.Close()
 		return nil, err
 	}
+	// 内部组织目录复用管理服务的组织单元查询（租户隔离、分页上限均在服务/仓储层），
+	// 仅作为 owner_directory.read 机器只读接口暴露，不开放管理端组织管理权限。
+	organizationDirectoryHandler, err := identityhttp.NewOrganizationDirectoryHandler(managementService, logger)
+	if err != nil {
+		_ = database.Close(db)
+		_ = logFile.Close()
+		return nil, err
+	}
 
 	applicationAccessAudit := &applicationAccessAuditAdapter{service: auditService, config: cfg.Audit, ids: ulid.Generator{}}
 	// 子系统通过各自的目录发布机器凭据维护授权目录，平台只保存镜像并据此分配应用角色，
@@ -835,6 +843,7 @@ func NewAPI(cfg config.Config) (*API, error) {
 	}
 	operational.ExternalIdentity = externalIdentityHandler
 	operational.OwnerDirectory = ownerDirectoryHandler
+	operational.OrganizationDirectory = organizationDirectoryHandler
 	operational.BackchannelLogoutURI = &backchannelURIHandler
 	licenseRepository, err := licenseinfrastructure.NewRepository(db)
 	if err != nil {
