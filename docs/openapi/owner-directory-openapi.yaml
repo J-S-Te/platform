@@ -3,9 +3,12 @@ info:
   title: Platform Owner Directory Machine API
   version: 1.0.0
   description: |-
-    Machine-only directory used by the CRM customer and opportunity subsystem.
-    The endpoint returns the minimum data needed to choose a responsible user
-    and one of that user's effective CRM-authorized organizations.
+    Machine-only directory endpoints used by business subsystems.
+    `/api/v1/internal/owner-directory` returns the minimum data needed to choose
+    a responsible user and one of that user's effective application-authorized
+    organizations. `/api/v1/internal/organization-directory` returns the caller
+    tenant's organization units (including DISABLED) so historical-data imports
+    can detect responsible organizations that were revoked or no longer exist.
 servers:
   - url: https://identity.example.invalid
 paths:
@@ -60,6 +63,30 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /api/v1/internal/organization-directory:
+    get:
+      operationId: listOrganizationDirectory
+      tags: [Organization directory]
+      summary: List every organization unit in the caller tenant.
+      description: |-
+        Read-only machine directory. The tenant is taken from the bearer token
+        binding and cannot be overridden by request parameters. All organization
+        statuses (ACTIVE, DISABLED) are returned, sorted by organization_id
+        ascending. At most 2000 items are returned; truncated is true when the
+        tenant has more organizations than the limit. Only organization_id, name
+        and status are exposed.
+      security:
+        - platformClientCredentials: [owner_directory.read]
+      responses:
+        '200':
+          description: Deterministic organization directory snapshot for the caller tenant.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrganizationDirectoryEnvelope'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     platformClientCredentials:
@@ -103,10 +130,40 @@ components:
       additionalProperties: false
       required: [code, message, request_id, data]
       properties:
-        code: {type: string, const: '0'}
+        code: {type: string, const: 'OK'}
         message: {type: string}
         request_id: {type: string}
         data: {$ref: '#/components/schemas/OwnerDirectoryPage'}
+    OrganizationDirectoryItem:
+      type: object
+      additionalProperties: false
+      required: [organization_id, name, status]
+      properties:
+        organization_id: {type: string, minLength: 1, maxLength: 64}
+        name: {type: string, minLength: 1, maxLength: 200}
+        status:
+          type: string
+          description: Stored organization unit status; ACTIVE or DISABLED for current data.
+    OrganizationDirectory:
+      type: object
+      additionalProperties: false
+      required: [items, total, truncated]
+      properties:
+        items:
+          type: array
+          maxItems: 2000
+          items: {$ref: '#/components/schemas/OrganizationDirectoryItem'}
+        total: {type: integer, format: int64, minimum: 0, description: Total organizations in the caller tenant.}
+        truncated: {type: boolean, description: 'True when total exceeds the returned items (limit 2000).'}
+    OrganizationDirectoryEnvelope:
+      type: object
+      additionalProperties: false
+      required: [code, message, request_id, data]
+      properties:
+        code: {type: string, const: 'OK'}
+        message: {type: string}
+        request_id: {type: string}
+        data: {$ref: '#/components/schemas/OrganizationDirectory'}
     ErrorEnvelope:
       type: object
       additionalProperties: false

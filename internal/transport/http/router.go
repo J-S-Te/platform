@@ -55,15 +55,19 @@ type OperationalModules struct {
 	KeycloakIntegration *applicationregistryhttp.KeycloakIntegrationHandler
 	// BrokerHandler 与 DeploymentStatusHandler 把“读取/校验”两条边界显式化。
 	// 迁移期二者可指向旧接入适配器，但路由不再依赖该具体类型。
-	BrokerHandler            applicationregistryhttp.BrokerHTTPHandler
-	DeploymentStatusHandler  applicationregistryhttp.DeploymentStatusHTTPHandler
-	SubsystemServiceRoutes   *applicationregistryhttp.SubsystemServiceRouteHandler
-	Notifications            *notificationhttp.Handler
-	InboxFeed                *notificationinfrastructure.InboxFeed
-	SecurityEvents           *securityevent.Handler
-	AsyncJobs                *filetaskhttp.Handler
-	ExternalIdentity         *externalidentityhttp.Handler
-	OwnerDirectory           *ownerdirectoryhttp.Handler
+	BrokerHandler           applicationregistryhttp.BrokerHTTPHandler
+	DeploymentStatusHandler applicationregistryhttp.DeploymentStatusHTTPHandler
+	SubsystemServiceRoutes  *applicationregistryhttp.SubsystemServiceRouteHandler
+	Notifications           *notificationhttp.Handler
+	InboxFeed               *notificationinfrastructure.InboxFeed
+	SecurityEvents          *securityevent.Handler
+	AsyncJobs               *filetaskhttp.Handler
+	ExternalIdentity        *externalidentityhttp.Handler
+	OwnerDirectory          *ownerdirectoryhttp.Handler
+	// OrganizationDirectory 是只读内部组织目录（组织 ID、名称、状态），与人员目录复用
+	// 同一 owner_directory.read 机器凭据边界，供子系统在历史数据导入时判断负责组织
+	// 是否已撤销或不存在。
+	OrganizationDirectory    *identityhttp.OrganizationDirectoryHandler
 	BackchannelLogoutURI     *applicationregistryhttp.BackchannelLogoutURIHandler
 	PersonnelChanges         *identityhttp.PersonnelChangeHandler
 	AuthorizationOverview    *identityhttp.AuthorizationOverviewHandler
@@ -688,7 +692,7 @@ func NewRouter(
 	}
 	// 集成侧审计上报使用独立的 bearer-token 边界：控制台用户角色不授予外部业务系统
 	// 提交审计事件的权限。
-	if applicationAuthenticator != nil && (auditHandler != nil || dictionaryHandler != nil || operational.Notifications != nil || operational.ExternalIdentity != nil || operational.OwnerDirectory != nil || operational.SecurityEvents != nil) {
+	if applicationAuthenticator != nil && (auditHandler != nil || dictionaryHandler != nil || operational.Notifications != nil || operational.ExternalIdentity != nil || operational.OwnerDirectory != nil || operational.OrganizationDirectory != nil || operational.SecurityEvents != nil) {
 		integrationRouter := router.Group("/api/v1")
 		integrationRouter.Use(middleware.ApplicationAuthentication(applicationAuthenticator))
 		if dictionaryHandler != nil {
@@ -726,6 +730,11 @@ func NewRouter(
 		}
 		if operational.OwnerDirectory != nil {
 			integrationRouter.GET("/internal/owner-directory", middleware.RequireApplicationScope("owner_directory.read"), adaptHandler(operational.OwnerDirectory.List))
+		}
+		if operational.OrganizationDirectory != nil {
+			// 内部组织目录沿用人员目录的只读机器 scope，不新增凭据；返回当前机器主体
+			// 所属租户的全部组织（含 DISABLED），供调用方区分“已撤销”与“不存在”。
+			integrationRouter.GET("/internal/organization-directory", middleware.RequireApplicationScope("owner_directory.read"), adaptHandler(operational.OrganizationDirectory.List))
 		}
 	}
 
