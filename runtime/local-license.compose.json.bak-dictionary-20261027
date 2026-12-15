@@ -1,0 +1,282 @@
+{
+  "services": {
+    "contract-api": {
+      "image": "sha256:f00147d19fec4d396d86ddd4038ce1a25024c3eff89a07ad0b263b43157fc680",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-contract-api.env"
+      ],
+      "volumes": [
+        "license-state-contract-api:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "contract-worker": {
+      "image": "sha256:f00147d19fec4d396d86ddd4038ce1a25024c3eff89a07ad0b263b43157fc680",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-contract-worker.env"
+      ],
+      "volumes": [
+        "license-state-contract-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "contract-migrate": {
+      "image": "sha256:f00147d19fec4d396d86ddd4038ce1a25024c3eff89a07ad0b263b43157fc680",
+      "pull_policy": "never"
+    },
+    "contract-transfer-worker": {
+      "image": "sha256:9013f167225449205d96699989c2f5c5aa52f27a906d9601059576face862573",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-contract-transfer-worker.env"
+      ],
+      "volumes": [
+        "license-state-contract-transfer-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "customer-api": {
+      "image": "sha256:9013f167225449205d96699989c2f5c5aa52f27a906d9601059576face862573",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-customer-api.env"
+      ],
+      "volumes": [
+        "license-state-customer-api:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "customer-notification-delivery-worker": {
+      "image": "sha256:9013f167225449205d96699989c2f5c5aa52f27a906d9601059576face862573",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-customer-notification-delivery-worker.env"
+      ],
+      "volumes": [
+        "license-state-customer-notification-delivery-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "customer-opportunity-alert-worker": {
+      "image": "sha256:9013f167225449205d96699989c2f5c5aa52f27a906d9601059576face862573",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-customer-opportunity-alert-worker.env"
+      ],
+      "volumes": [
+        "license-state-customer-opportunity-alert-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "customer-owner-notification-worker": {
+      "image": "sha256:9013f167225449205d96699989c2f5c5aa52f27a906d9601059576face862573",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-customer-owner-notification-worker.env"
+      ],
+      "volumes": [
+        "license-state-customer-owner-notification-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "customer-presale-alert-worker": {
+      "image": "sha256:9fba31f24b0b1a710f3d76ae8589be5e74c9c47f523b7054e35854435bdfa1c3",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-customer-presale-alert-worker.env"
+      ],
+      "volumes": [
+        "license-state-customer-presale-alert-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "customer-presale-assignment-notification-worker": {
+      "image": "sha256:9013f167225449205d96699989c2f5c5aa52f27a906d9601059576face862573",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-customer-presale-assignment-notification-worker.env"
+      ],
+      "volumes": [
+        "license-state-customer-presale-assignment-notification-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "customer-presale-progress-notification-worker": {
+      "image": "sha256:9013f167225449205d96699989c2f5c5aa52f27a906d9601059576face862573",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-customer-presale-progress-notification-worker.env"
+      ],
+      "volumes": [
+        "license-state-customer-presale-progress-notification-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "presale-worker": {
+      "image": "sha256:ba6a61de0b28d304e9704b5263825e26bb51a00f180822afcf17e38e38161d3b",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-presale-worker.env"
+      ],
+      "volumes": [
+        "license-state-presale-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "customer-migrate": {
+      "image": "sha256:9013f167225449205d96699989c2f5c5aa52f27a906d9601059576face862573",
+      "pull_policy": "never"
+    },
+    "portal-api": {
+      "image": "sha256:cba7b2abc7202d38cfc7997a4703aee2f3874d1681fa24a5c79d4b59de2cb9b6",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-portal-api.env"
+      ],
+      "volumes": [
+        "license-state-portal-api:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "portal-invite-compensation-worker": {
+      "image": "sha256:9013f167225449205d96699989c2f5c5aa52f27a906d9601059576face862573",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-portal-invite-compensation-worker.env"
+      ],
+      "volumes": [
+        "license-state-portal-invite-compensation-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "portal-report-worker": {
+      "image": "sha256:cba7b2abc7202d38cfc7997a4703aee2f3874d1681fa24a5c79d4b59de2cb9b6",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-portal-report-worker.env"
+      ],
+      "volumes": [
+        "license-state-portal-report-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "portal-migrate": {
+      "image": "sha256:cba7b2abc7202d38cfc7997a4703aee2f3874d1681fa24a5c79d4b59de2cb9b6",
+      "pull_policy": "never"
+    },
+    "aggregation-worker": {
+      "image": "sha256:87c586f476f93641b37107c7c592f4f5ca691b8bd085f1c320fde8cd6e881591",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-aggregation-worker.env"
+      ],
+      "volumes": [
+        "license-state-aggregation-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "alert-worker": {
+      "image": "sha256:8b317956a6f743dcf217b4a5f6a5eabf42398631a366480479a396b6d9d2811a",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-alert-worker.env"
+      ],
+      "volumes": [
+        "license-state-alert-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "dashboard-api": {
+      "image": "sha256:fb80dc5b69c42ae14b2f671148b20ed52104d35eb504915e68625261d780a341",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-dashboard-api.env"
+      ],
+      "volumes": [
+        "license-state-dashboard-api:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "dashboard-migrate": {
+      "image": "sha256:d0791753e2dbbd251017617b59d697ebcb703fd7561476f756bf03dd830274c9",
+      "pull_policy": "never"
+    },
+    "project-api": {
+      "image": "sha256:44ca67f5f1e157b8b0d8ce54008c2496f3f1b12d3d05e4f974dac2dba5873a55",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-project-api.env"
+      ],
+      "volumes": [
+        "license-state-project-api:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "sla-notifier": {
+      "image": "sha256:44ca67f5f1e157b8b0d8ce54008c2496f3f1b12d3d05e4f974dac2dba5873a55",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-sla-notifier.env"
+      ],
+      "volumes": [
+        "license-state-sla-notifier:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "project-migrate": {
+      "image": "sha256:44ca67f5f1e157b8b0d8ce54008c2496f3f1b12d3d05e4f974dac2dba5873a55",
+      "pull_policy": "never"
+    },
+    "settlement-api": {
+      "image": "sha256:76828adf308353cdee40466b83772b56ca3b1562c4bc94eaf971c7332d3372f5",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-settlement-api.env"
+      ],
+      "volumes": [
+        "license-state-settlement-api:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "settlement-worker": {
+      "image": "sha256:76828adf308353cdee40466b83772b56ca3b1562c4bc94eaf971c7332d3372f5",
+      "pull_policy": "never",
+      "env_file": [
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/runtime/license-settlement-worker.env"
+      ],
+      "volumes": [
+        "license-state-settlement-worker:/var/lib/commercial-license",
+        "/Users/yglf/GOPATH/src/Unified_Identity_Authentication_Platform/platform/data/keys:/app/data/keys:ro"
+      ]
+    },
+    "settlement-migrate": {
+      "image": "sha256:76828adf308353cdee40466b83772b56ca3b1562c4bc94eaf971c7332d3372f5",
+      "pull_policy": "never"
+    }
+  },
+  "volumes": {
+    "license-state-contract-api": {},
+    "license-state-contract-worker": {},
+    "license-state-contract-transfer-worker": {},
+    "license-state-customer-api": {},
+    "license-state-customer-notification-delivery-worker": {},
+    "license-state-customer-opportunity-alert-worker": {},
+    "license-state-customer-owner-notification-worker": {},
+    "license-state-customer-presale-alert-worker": {},
+    "license-state-customer-presale-assignment-notification-worker": {},
+    "license-state-customer-presale-progress-notification-worker": {},
+    "license-state-presale-worker": {},
+    "license-state-portal-api": {},
+    "license-state-portal-invite-compensation-worker": {},
+    "license-state-portal-report-worker": {},
+    "license-state-aggregation-worker": {},
+    "license-state-alert-worker": {},
+    "license-state-dashboard-api": {},
+    "license-state-project-api": {},
+    "license-state-sla-notifier": {},
+    "license-state-settlement-api": {},
+    "license-state-settlement-worker": {}
+  }
+}

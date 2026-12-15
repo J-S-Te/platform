@@ -24,6 +24,9 @@ type productionBusinessCapability struct {
 	ModeValues []string
 	// PeerURLKeys 为该联动独占的对端业务 URL；平台自身端点不属于任何能力。
 	PeerURLKeys []string
+	// DefaultOff 表示开关默认关闭：键缺失时描述为 disabled，而不是按"未判定视为开启"。
+	// 仅影响能力描述，不改变既有 URL 门禁的保守语义。
+	DefaultOff bool
 }
 
 // explicitlyOn 报告能力是否被显式开启（本地来源模式优先判定为关闭）。
@@ -90,6 +93,10 @@ func productionBusinessCapabilities() []productionBusinessCapability {
 
 		{Application: integratedProjectApplicationCode, Name: "native_project",
 			ToggleKeys: []string{"PROJECT_NATIVE_ENABLED"}},
+		{Application: integratedProjectApplicationCode, Name: "historical_import",
+			ToggleKeys: []string{"PROJECT_HISTORICAL_IMPORT_ENABLED"}, DefaultOff: true},
+		{Application: integratedProjectApplicationCode, Name: "historical_expense",
+			ToggleKeys: []string{"PROJECT_HISTORICAL_EXPENSE_ENABLED"}, DefaultOff: true},
 		{Application: integratedProjectApplicationCode, Name: "contract_integration",
 			ToggleKeys: []string{"CONTRACT_INTEGRATION_ENABLED"}},
 		{Application: integratedProjectApplicationCode, Name: "approval_validation",
@@ -156,6 +163,10 @@ func DescribeProductionBusinessCapabilities(code string, modes map[string]string
 			continue
 		}
 		enabled := !capability.explicitlyOff(modes)
+		if capability.DefaultOff && !capability.explicitlyOn(modes) {
+			// 默认关闭的新开关在键缺失时必须描述为 disabled，避免平台诊断把未开启说成 ready。
+			enabled = false
+		}
 		states = append(states, BusinessCapabilityState{Name: capability.Name, Enabled: enabled, State: capabilityStateText(enabled)})
 	}
 	return states

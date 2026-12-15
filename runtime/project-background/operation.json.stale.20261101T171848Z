@@ -1,0 +1,1 @@
+{"protocol": 1, "operation_id": "project-a32ea7bc6bc5b0db3673069585420d22", "release_image": "sha256:08d356571114b051b5f58fc7c26ee95cbbe675801ca678804e4f631c52658a77", "stage": "inspect", "old_image": "", "old_build_id": "", "engine": "legacy"}
