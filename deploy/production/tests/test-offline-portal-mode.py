@@ -100,7 +100,7 @@ class PortalBuildModeTests(unittest.TestCase):
         self.assertNotEqual(*digests)
 
 
-    # 用途：执行根入口五个真实子构建调用，确认每条分支固定传递已解析模式。
+    # 用途：执行根入口全部真实子构建调用，确认每条分支固定传递已解析模式。
     # 参数：self为当前测试；使用只记录参数的替身构建器。
     # 返回值：无；任一分支遗漏模式或重新读取env时失败。
     def test_root_child_invocations_keep_resolved_mode(self):
@@ -114,7 +114,7 @@ class PortalBuildModeTests(unittest.TestCase):
             while block[-1].rstrip().endswith(chr(92)):
                 block.append(next(lines))
             calls.append('\n'.join(block))
-        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(calls), 7)
         builder = self.root / 'record-builder.sh'
         builder.write_text('#!/bin/bash\nprintf "%s\\0" "$@" >> "$PROBE_CALLS"\nprintf "\\n" >> "$PROBE_CALLS"\n')
         log = self.root / 'root-builder-calls'
