@@ -23,7 +23,7 @@ if a[:1] == ['cp']:
         fail('unexpected image file copy')
     codes = ['basic-platform']
     order = ['project_management', 'settlement', 'contract_management',
-             'customer_and_opportunity', 'customer_portal', 'data_analysis']
+             'customer_and_opportunity', 'customer_portal', 'reimbursement', 'data_analysis']
     selection = state.get('frontend_selection', 'all')
     codes += order if selection == 'all' else [code for code in order if code in selection.split(',')]
     if os.environ.get('UIP_SELECTION_WRONG_MANIFEST') == '1': codes += ['data_analysis']
@@ -157,6 +157,33 @@ class OfflineFrontendSelection(unittest.TestCase):
                        str(self.production / 'bin/offline-frontend-selection.sh'), str(path), selection]
             result = subprocess.run(command, capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+
+    # 用途：前端模块顺序必须以 frontend/build/moduleSelection.mjs 的 MODULE_CATALOG 为准。
+    # 参数：self 为当前测试。
+    # 返回值：无，顺序分叉（reimbursement/data_analysis）时断言失败。
+    def test_frontend_module_order_matches_authoritative_catalog(self):
+        catalog_path = HERE.parents[3] / 'frontend/build/moduleSelection.mjs'
+        source = catalog_path.read_text(encoding='utf-8')
+        block = source.split('export const MODULE_CATALOG', 1)[1].split('])', 1)[0]
+        catalog = re.findall(r"\{\s*code:\s*'([^']+)'", block)
+        self.assertEqual(catalog[0], 'basic-platform')
+        self.assertIn('reimbursement', catalog)
+        self.assertIn('data_analysis', catalog)
+        self.assertLess(catalog.index('reimbursement'), catalog.index('data_analysis'))
+        commands = [
+            (['bash', '-c', 'set -euo pipefail; source "$1/bin/offline-frontend-selection.sh"; '
+              'offline_frontend_manifest_codes all', 'fixture', str(self.production)], catalog),
+            (['bash', '-c', 'set -euo pipefail; source "$1/bin/offline-frontend-selection.sh"; '
+              'offline_frontend_enabled_modules true "$2"', 'fixture', str(self.production),
+              'reimbursement data_analysis'],
+             [code for code in catalog if code in ('reimbursement', 'data_analysis')]),
+        ]
+        for command, expected in commands:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            value = result.stdout.strip()
+            actual = json.loads(value) if value.startswith('[') else value.split(',')
+            self.assertEqual(actual, expected, result.stdout)
 
 
 if __name__ == '__main__':
